@@ -1,10 +1,11 @@
+
 /* =====================================
    AYANET MULTI-SHOP SALES CART
    PRODUCT SEARCH
    SHOP-SPECIFIC PRODUCTS
    STOCK VALIDATION
    MULTI-PRODUCT SALES
-   PDF RECEIPTS
+   SHOP-SPECIFIC PDF RECEIPTS
    KENYA DATE AND TIME
 ===================================== */
 
@@ -27,6 +28,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function currentShopId() {
         return window.AYANET_CURRENT_SHOP_ID || null;
+    }
+
+    // GET THE NAME OF THE CURRENTLY SELECTED SHOP
+    function currentShopName() {
+        return window.AYANET_CURRENT_SHOP_NAME || "Your Shop";
     }
 
     function money(value) {
@@ -180,7 +186,6 @@ document.addEventListener("DOMContentLoaded", function () {
         select.parentNode.insertBefore(productSearchInput, select);
         select.parentNode.insertBefore(productSearchResults, select);
 
-        // Keep the original selector for compatibility.
         select.style.display = "none";
 
         productSearchInput.addEventListener(
@@ -419,6 +424,7 @@ document.addEventListener("DOMContentLoaded", function () {
         renderCart();
     }
 
+    // DOWNLOAD SHOP-SPECIFIC PDF RECEIPT
     function downloadReceipt() {
         if (!lastReceipt) {
             showMessage("There is no completed receipt to download.");
@@ -435,34 +441,41 @@ document.addEventListener("DOMContentLoaded", function () {
             const receipt = lastReceipt;
             const pageWidth = doc.internal.pageSize.getWidth();
 
+            // USE THE REGISTERED SHOP NAME, NOT AYANET
+            const shopName = receipt.shopName || "Your Shop";
+
             doc.setFont("helvetica", "bold");
-            doc.setFontSize(22);
-            doc.text("AYANET", pageWidth / 2, 20, {
+            doc.setFontSize(19);
+
+            const shopNameLines = doc.splitTextToSize(
+                shopName,
+                pageWidth - 30
+            );
+
+            doc.text(shopNameLines, pageWidth / 2, 20, {
                 align: "center"
             });
 
+            let y = 20 + (shopNameLines.length * 8);
+
             doc.setFontSize(12);
-            doc.text("SHOP MANAGEMENT", pageWidth / 2, 28, {
+            doc.text("SALES RECEIPT", pageWidth / 2, y, {
                 align: "center"
             });
+
+            y += 8;
 
             doc.setFont("helvetica", "normal");
             doc.setFontSize(10);
-            doc.text("SALES RECEIPT", pageWidth / 2, 36, {
-                align: "center"
-            });
 
-            doc.line(15, 42, pageWidth - 15, 42);
-
-            let y = 51;
+            doc.line(15, y, pageWidth - 15, y);
+            y += 9;
 
             doc.text("Receipt No: " + receipt.number, 15, y);
             y += 7;
 
-            if (receipt.shopName) {
-                doc.text("Shop: " + receipt.shopName, 15, y);
-                y += 7;
-            }
+            doc.text("Shop: " + shopName, 15, y);
+            y += 7;
 
             doc.text("Date: " + receipt.date, 15, y);
             y += 7;
@@ -524,19 +537,22 @@ document.addEventListener("DOMContentLoaded", function () {
             doc.setFont("helvetica", "normal");
             doc.setFontSize(11);
 
-            doc.text(
-                "Thank you for shopping with AYANET!",
-                pageWidth / 2, y,
-                { align: "center" }
+            const thankYou = doc.splitTextToSize(
+                "Thank you for shopping with " + shopName + "!",
+                pageWidth - 30
             );
 
-            y += 7;
+            doc.text(thankYou, pageWidth / 2, y, {
+                align: "center"
+            });
+
+            y += thankYou.length * 6 + 3;
 
             doc.text(
                 "We appreciate your business.",
                 pageWidth / 2, y,
-                { align: "center" }
-            );
+                { align: "center"
+            });
 
             doc.save(receipt.number + ".pdf");
             showMessage("Receipt downloaded successfully.");
@@ -578,9 +594,10 @@ document.addEventListener("DOMContentLoaded", function () {
             ? customerElement.value.trim() : "";
 
         const total = calculateTotal();
+        const shopName = currentShopName();
 
         if (!confirm(
-            "Confirm this AYANET sale?\n\n" +
+            "Confirm this sale for " + shopName + "?\n\n" +
             "Products: " + cart.length +
             "\nTotal: KSh " + money(total) +
             "\nCustomer: " + (customer || "Walk-in Customer")
@@ -630,7 +647,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 number: receiptNumber,
                 date: kenyaDateTime(),
                 customer: customer,
-                shopName: window.AYANET_CURRENT_SHOP_NAME || "",
+                shopName: shopName,
                 items: savedItems,
                 total: savedTotal
             };
