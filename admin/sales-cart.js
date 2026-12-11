@@ -1,6 +1,6 @@
-
 /* =====================================
    AYANET MULTI-SHOP SALES CART
+   PRODUCT SEARCH
    SHOP-SPECIFIC PRODUCTS
    STOCK VALIDATION
    MULTI-PRODUCT SALES
@@ -22,6 +22,8 @@ document.addEventListener("DOMContentLoaded", function () {
     let lastReceipt = null;
     let savingSale = false;
     let loadingShopId = null;
+    let productSearchInput = null;
+    let productSearchResults = null;
 
     function currentShopId() {
         return window.AYANET_CURRENT_SHOP_ID || null;
@@ -150,6 +152,115 @@ document.addEventListener("DOMContentLoaded", function () {
         totalElement.textContent = money(calculateTotal());
     }
 
+    // CREATE THE PRODUCT SEARCH BOX
+    function createProductSearch() {
+        const select = get("cartProduct");
+
+        if (!select || !select.parentNode) return;
+
+        productSearchInput = document.createElement("input");
+        productSearchInput.type = "search";
+        productSearchInput.id = "cartProductSearch";
+        productSearchInput.placeholder = "Type product name to search...";
+        productSearchInput.autocomplete = "off";
+        productSearchInput.style.width = "100%";
+        productSearchInput.style.boxSizing = "border-box";
+        productSearchInput.style.padding = "12px";
+        productSearchInput.style.marginBottom = "6px";
+
+        productSearchResults = document.createElement("div");
+        productSearchResults.id = "cartProductSearchResults";
+        productSearchResults.style.display = "none";
+        productSearchResults.style.maxHeight = "240px";
+        productSearchResults.style.overflowY = "auto";
+        productSearchResults.style.border = "1px solid #ccc";
+        productSearchResults.style.borderRadius = "6px";
+        productSearchResults.style.marginBottom = "10px";
+
+        select.parentNode.insertBefore(productSearchInput, select);
+        select.parentNode.insertBefore(productSearchResults, select);
+
+        // Keep the original selector for compatibility.
+        select.style.display = "none";
+
+        productSearchInput.addEventListener(
+            "input",
+            renderProductSearchResults
+        );
+
+        productSearchInput.addEventListener("keydown", function (event) {
+            if (event.key === "Escape") {
+                productSearchResults.style.display = "none";
+            }
+        });
+
+        document.addEventListener("click", function (event) {
+            if (
+                event.target !== productSearchInput &&
+                !productSearchResults.contains(event.target)
+            ) {
+                productSearchResults.style.display = "none";
+            }
+        });
+    }
+
+    // SHOW MATCHING PRODUCTS
+    function renderProductSearchResults() {
+        if (!productSearchInput || !productSearchResults) return;
+
+        const query = productSearchInput.value.trim().toLowerCase();
+
+        productSearchResults.innerHTML = "";
+
+        if (!query) {
+            productSearchResults.style.display = "none";
+            return;
+        }
+
+        const matches = products.filter(product =>
+            String(product.name || "").toLowerCase().includes(query)
+        ).slice(0, 20);
+
+        if (!matches.length) {
+            const empty = document.createElement("div");
+            empty.textContent = "No matching products found.";
+            empty.style.padding = "10px";
+
+            productSearchResults.appendChild(empty);
+            productSearchResults.style.display = "block";
+            return;
+        }
+
+        matches.forEach(product => {
+            const result = document.createElement("button");
+
+            result.type = "button";
+            result.textContent =
+                product.name + " — Stock: " + product.stock +
+                " — KSh " + money(product.price);
+
+            result.style.display = "block";
+            result.style.width = "100%";
+            result.style.textAlign = "left";
+            result.style.padding = "12px";
+            result.style.margin = "2px 0";
+            result.style.cursor = "pointer";
+
+            result.addEventListener("click", function () {
+                get("cartProduct").value = String(product.id);
+
+                productSearchInput.value = product.name;
+                productSearchResults.style.display = "none";
+
+                get("cartQuantity").focus();
+            });
+
+            productSearchResults.appendChild(result);
+        });
+
+        productSearchResults.style.display = "block";
+    }
+
     async function loadCartProducts() {
         const select = get("cartProduct");
         if (!select) return;
@@ -196,6 +307,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             products.forEach(product => {
                 const productOption = document.createElement("option");
+
                 productOption.value = product.id;
                 productOption.textContent =
                     product.name + " — Stock: " + product.stock +
@@ -204,10 +316,18 @@ document.addEventListener("DOMContentLoaded", function () {
                 select.appendChild(productOption);
             });
 
+            if (productSearchInput) {
+                productSearchInput.value = "";
+            }
+
+            if (productSearchResults) {
+                productSearchResults.style.display = "none";
+            }
+
             if (!products.length) {
                 showMessage("No products found in this shop.");
             } else {
-                showMessage("Shop products loaded. You can add items.");
+                showMessage("Products loaded. Search and add items.");
             }
 
         } catch (error) {
@@ -240,7 +360,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const quantity = Number(quantityElement.value);
 
         if (!productId) {
-            showMessage("Please choose a product.");
+            showMessage("Please search for and select a product.");
             return;
         }
 
@@ -286,6 +406,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
         quantityElement.value = "1";
         productSelect.value = "";
+
+        if (productSearchInput) {
+            productSearchInput.value = "";
+        }
+
+        if (productSearchResults) {
+            productSearchResults.style.display = "none";
+        }
 
         showMessage(product.name + " added to cart.");
         renderCart();
@@ -510,13 +638,16 @@ document.addEventListener("DOMContentLoaded", function () {
             cart = [];
             renderCart();
 
-            if (customerElement) customerElement.value = "";
+            if (customerElement) {
+                customerElement.value = "";
+            }
 
             showMessage(
                 "Sale saved successfully! Receipt: " + receiptNumber
             );
 
             downloadReceipt();
+
             await loadCartProducts();
 
             if (confirm(
@@ -540,16 +671,20 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
+    // BUTTON EVENTS
     const addButton = get("addCartItemButton");
+
     if (addButton) {
         addButton.addEventListener("click", addCartItem);
     }
 
     const completeButton = get("completeCartSaleButton");
+
     if (completeButton) {
         completeButton.addEventListener("click", completeCartSale);
     }
 
+    // REFRESH PRODUCTS BUTTON
     const refreshButton = document.createElement("button");
     refreshButton.type = "button";
     refreshButton.textContent = "Load / Refresh Products";
@@ -565,20 +700,26 @@ document.addEventListener("DOMContentLoaded", function () {
         refreshButton.addEventListener("click", loadCartProducts);
     }
 
+    // LAST RECEIPT BUTTON
     const downloadButton = get("downloadLastReceiptButton");
+
     if (downloadButton) {
         downloadButton.addEventListener("click", downloadReceipt);
     }
 
-    /*
-       IMPORTANT FIX:
-       admin.js dispatches this event on WINDOW.
-       The cart must therefore listen on WINDOW too.
-    */
+    // SHOP CHANGE EVENT
     window.addEventListener("ayanet-shop-changed", function () {
         cart = [];
         products = [];
         lastReceipt = null;
+
+        if (productSearchInput) {
+            productSearchInput.value = "";
+        }
+
+        if (productSearchResults) {
+            productSearchResults.style.display = "none";
+        }
 
         renderCart();
 
@@ -586,6 +727,8 @@ document.addEventListener("DOMContentLoaded", function () {
         loadCartProducts();
     });
 
+    // START
+    createProductSearch();
     renderCart();
 
     db.auth.onAuthStateChange(function (event, session) {
