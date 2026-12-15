@@ -5,7 +5,8 @@
    FREE TRIAL: 7 DAYS
    AYANET SHOP: FREE FOREVER
    MANUAL M-PESA PAYMENT APPROVAL
-   DOES NOT DELETE OR RESET SHOP DATA
+   PAYMENT DATE COLUMN: submitted_at
+   PRESERVES EXISTING SHOP DATA
 ========================================================= */
 
 (function () {
@@ -22,7 +23,6 @@
     let db;
     let currentUser = null;
     let currentShopId = null;
-    let currentShopName = "";
     let isPlatformAdmin = false;
     let checkNumber = 0;
 
@@ -86,8 +86,7 @@
                 color:#123d69;
             }
 
-            #ayanetSubscriptionPanel input,
-            #ayanetSubscriptionPanel textarea {
+            #ayanetSubscriptionPanel input {
                 width:100%;
                 box-sizing:border-box;
                 padding:12px;
@@ -106,11 +105,12 @@
                 margin:5px 5px 5px 0;
             }
 
-            .ayanet-pay-button {
-                background:#087b42;
-                color:white;
+            #ayanetSubscriptionPanel button:disabled {
+                opacity:.6;
+                cursor:not-allowed;
             }
 
+            .ayanet-pay-button,
             .ayanet-approve-button {
                 background:#087b42;
                 color:white;
@@ -188,9 +188,15 @@
         });
 
         const salesCart = el("salesCartSection");
+
         if (salesCart) {
             salesCart.style.display = show ? "" : "none";
         }
+    }
+
+    function hidePanel() {
+        const panel = el("ayanetSubscriptionPanel");
+        if (panel) panel.style.display = "none";
     }
 
     function message(text, isError) {
@@ -214,7 +220,7 @@
             .maybeSingle();
 
         if (error) {
-            console.warn("Could not check platform administrator:", error.message);
+            console.warn("Platform admin check:", error.message);
             return false;
         }
 
@@ -229,7 +235,10 @@
             .maybeSingle();
 
         if (error) throw error;
-        if (!data) throw new Error("The selected shop could not be found.");
+
+        if (!data) {
+            throw new Error("The selected shop could not be found.");
+        }
 
         return data;
     }
@@ -247,23 +256,20 @@
             ? new Date(shop.subscription_expires_at).getTime()
             : 0;
 
-        if (expiry && expiry > Date.now()) {
+        if (expiry > Date.now()) {
             return "active";
         }
 
         return "expired";
     }
 
-    function hidePanel() {
-        const panel = el("ayanetSubscriptionPanel");
-        if (panel) panel.style.display = "none";
-    }
-
     function showFreeShop(shop) {
         showOperationalSections(true);
 
         const panel = el("ayanetSubscriptionPanel");
-        panel.style.display = "block";
+
+        panel.classList.remove("ayanet-locked");
+        panel.style.display = isPlatformAdmin ? "block" : "none";
 
         panel.innerHTML = `
             <h2>AYANET Subscription</h2>
@@ -273,36 +279,33 @@
                 No monthly payment is required.
             </div>
         `;
-
-        if (!isPlatformAdmin) {
-            panel.style.display = "none";
-        }
     }
 
     function showActiveShop(shop) {
         showOperationalSections(true);
 
         const panel = el("ayanetSubscriptionPanel");
-        panel.style.display = "block";
+
+        panel.classList.remove("ayanet-locked");
+        panel.style.display = isPlatformAdmin ? "block" : "none";
 
         panel.innerHTML = `
             <h2>AYANET Subscription</h2>
             <div class="ayanet-subscription-message">
                 <strong>Subscription active</strong><br>
                 Shop: ${escapeHTML(shop.name)}<br>
-                Expires: ${escapeHTML(kenyaDate(shop.subscription_expires_at))}
+                Expires: ${escapeHTML(
+                    kenyaDate(shop.subscription_expires_at)
+                )}
             </div>
         `;
-
-        if (!isPlatformAdmin) {
-            panel.style.display = "none";
-        }
     }
 
     async function showLockedShop(shop, state) {
         showOperationalSections(false);
 
         const panel = el("ayanetSubscriptionPanel");
+
         panel.style.display = "block";
         panel.classList.add("ayanet-locked");
 
@@ -314,13 +317,9 @@
             ? kenyaDate(shop.subscription_expires_at)
             : "No expiry date recorded";
 
-        let statusText = "";
-
-        if (state === "suspended") {
-            statusText = "This shop is suspended. Please contact AYANET support.";
-        } else {
-            statusText = "Your free trial or paid subscription has expired.";
-        }
+        const statusText = state === "suspended"
+            ? "This shop is suspended. Please contact AYANET support."
+            : "Your free trial or paid subscription has expired.";
 
         panel.innerHTML = `
             <h2>AYANET Subscription Required</h2>
@@ -334,89 +333,120 @@
 
             <p>${escapeHTML(statusText)}</p>
 
-            <div class="ayanet-subscription-card">
-                <h3>Monthly Subscription: KSh ${MONTHLY_PRICE}</h3>
-                <p>Pay KSh ${MONTHLY_PRICE} using M-Pesa to the AYANET payment details provided by the platform administrator.</p>
-                <p>After paying, enter your M-Pesa transaction code below.</p>
+            ${state === "expired" ? `
+                <div class="ayanet-subscription-card">
+                    <h3>Monthly Subscription: KSh ${MONTHLY_PRICE}</h3>
 
-                <form id="ayanetSubscriptionPaymentForm">
-                    <label>M-Pesa transaction code</label>
-                    <input
-                        type="text"
-                        id="ayanetMpesaCode"
-                        maxlength="30"
-                        placeholder="Example: QWE1234567"
-                        required
-                    >
+                    <p>
+                        Pay KSh ${MONTHLY_PRICE} using M-Pesa to the
+                        AYANET payment details provided by the platform
+                        administrator.
+                    </p>
 
-                    <label>Amount paid (KSh)</label>
-                    <input
-                        type="number"
-                        id="ayanetPaymentAmount"
-                        value="${MONTHLY_PRICE}"
-                        min="${MONTHLY_PRICE}"
-                        required
-                    >
+                    <p>
+                        After paying, enter your M-Pesa transaction code.
+                    </p>
 
-                    <button class="ayanet-pay-button" type="submit">
-                        Submit Payment for Verification
-                    </button>
-                </form>
+                    <form id="ayanetSubscriptionPaymentForm">
 
-                <div id="ayanetSubscriptionMessage"
-                     class="ayanet-subscription-message"></div>
-            </div>
+                        <label>M-Pesa transaction code</label>
+
+                        <input
+                            type="text"
+                            id="ayanetMpesaCode"
+                            maxlength="30"
+                            placeholder="Example: QWE1234567"
+                            required
+                        >
+
+                        <label>Amount paid (KSh)</label>
+
+                        <input
+                            type="number"
+                            id="ayanetPaymentAmount"
+                            value="${MONTHLY_PRICE}"
+                            min="${MONTHLY_PRICE}"
+                            step="1"
+                            required
+                        >
+
+                        <button
+                            class="ayanet-pay-button"
+                            type="submit">
+                            Submit Payment for Verification
+                        </button>
+
+                    </form>
+
+                    <div
+                        id="ayanetSubscriptionMessage"
+                        class="ayanet-subscription-message">
+                    </div>
+                </div>
+            ` : ""}
 
             <div id="ayanetPaymentHistory"></div>
         `;
 
         const form = el("ayanetSubscriptionPaymentForm");
 
-        form.addEventListener("submit", submitPayment);
+        if (form) {
+            form.addEventListener("submit", submitPayment);
+        }
 
         await loadPaymentHistory(shop.id);
     }
 
     async function loadPaymentHistory(shopId) {
         const target = el("ayanetPaymentHistory");
+
         if (!target) return;
 
         const { data, error } = await db
             .from("shop_subscription_payments")
             .select("*")
             .eq("shop_id", shopId)
-            .order("created_at", { ascending: false });
+            .order("submitted_at", { ascending: false });
 
         if (error) {
-            target.innerHTML = `
-                <p>Payment history is temporarily unavailable.</p>
-            `;
+            target.textContent =
+                "Payment history is temporarily unavailable.";
+
             console.warn("Payment history:", error.message);
             return;
         }
 
         if (!data || data.length === 0) {
-            target.innerHTML = "<p>No subscription payments submitted yet.</p>";
+            target.textContent =
+                "No subscription payments submitted yet.";
             return;
         }
 
         target.innerHTML = `
             <h3>Payment History</h3>
+
             ${data.map(function (payment) {
                 return `
                     <div class="ayanet-subscription-card">
+
                         <strong>Transaction:</strong>
                         ${escapeHTML(payment.transaction_code)}<br>
+
                         <strong>Amount:</strong>
                         KSh ${escapeHTML(payment.amount)}<br>
+
                         <strong>Status:</strong>
                         ${escapeHTML(payment.status)}<br>
-                        <strong>Date:</strong>
-                        ${escapeHTML(kenyaDate(payment.created_at))}
+
+                        <strong>Submitted:</strong>
+                        ${escapeHTML(kenyaDate(payment.submitted_at))}
+
                         ${payment.admin_note ? `
-                            <br><strong>Admin note:</strong>
+                            <br>
+                            <strong>Admin note:</strong>
                             ${escapeHTML(payment.admin_note)}
                         ` : ""}
+
                     </div>
                 `;
             }).join("")}
@@ -427,10 +457,15 @@
         });
 
         const form = el("ayanetSubscriptionPaymentForm");
+
         if (pending && form) {
-            form.querySelector("button").disabled = true;
-            form.querySelector("button").textContent =
-                "Payment Already Submitted - Awaiting Approval";
+            const button = form.querySelector("button");
+
+            if (button) {
+                button.disabled = true;
+                button.textContent =
+                    "Payment Already Submitted - Awaiting Approval";
+            }
 
             const codeInput = el("ayanetMpesaCode");
             const amountInput = el("ayanetPaymentAmount");
@@ -443,8 +478,13 @@
     async function submitPayment(event) {
         event.preventDefault();
 
-        const code = el("ayanetMpesaCode").value.trim().toUpperCase();
-        const amount = Number(el("ayanetPaymentAmount").value);
+        const code = el("ayanetMpesaCode")
+            .value.trim().toUpperCase();
+
+        const amount = Number(
+            el("ayanetPaymentAmount").value
+        );
+
         const button = event.target.querySelector("button");
 
         if (!code) {
@@ -453,14 +493,17 @@
         }
 
         if (amount !== MONTHLY_PRICE) {
-            message("Please enter the exact monthly subscription amount: KSh 500.", true);
+            message(
+                "Please enter the exact monthly subscription amount: KSh 500.",
+                true
+            );
             return;
         }
 
         button.disabled = true;
         button.textContent = "Submitting...";
 
-        const { error } = await db.rpc(
+        const { data, error } = await db.rpc(
             "submit_shop_subscription_payment",
             {
                 p_shop_id: currentShopId,
@@ -470,13 +513,22 @@
         );
 
         if (error) {
-            message("Payment submission failed: " + error.message, true);
+            message(
+                "Payment submission failed: " + error.message,
+                true
+            );
+
             button.disabled = false;
-            button.textContent = "Submit Payment for Verification";
+            button.textContent =
+                "Submit Payment for Verification";
+
             return;
         }
 
-        message("Payment submitted. Please wait for the AYANET administrator to verify it.", false);
+        message(
+            "Payment submitted successfully. Please wait for AYANET administrator verification.",
+            false
+        );
 
         await loadPaymentHistory(currentShopId);
     }
@@ -485,6 +537,7 @@
         if (!isPlatformAdmin) return;
 
         const panel = el("ayanetSubscriptionPanel");
+
         if (!panel) return;
 
         let adminArea = el("ayanetAdminPayments");
@@ -497,29 +550,41 @@
 
         adminArea.innerHTML = `
             <h2>Super Admin - Subscription Payments</h2>
-            <p>Review M-Pesa payments submitted by shops.</p>
-            <div id="ayanetAdminPaymentList">Loading payments...</div>
+
+            <p>
+                Review M-Pesa payments submitted by shops.
+            </p>
+
+            <div id="ayanetAdminPaymentList">
+                Loading payments...
+            </div>
         `;
 
         const { data: payments, error } = await db
             .from("shop_subscription_payments")
             .select("*")
             .eq("status", "pending")
-            .order("created_at", { ascending: true });
+            .order("submitted_at", { ascending: true });
 
         const list = el("ayanetAdminPaymentList");
 
         if (error) {
-            list.textContent = "Could not load payments: " + error.message;
+            list.textContent =
+                "Could not load payments: " + error.message;
             return;
         }
 
         if (!payments || payments.length === 0) {
-            list.textContent = "There are no pending subscription payments.";
+            list.textContent =
+                "There are no pending subscription payments.";
             return;
         }
 
-        const shopIds = [...new Set(payments.map(p => p.shop_id))];
+        const shopIds = [
+            ...new Set(payments.map(function (p) {
+                return p.shop_id;
+            }))
+        ];
 
         const { data: shops, error: shopsError } = await db
             .from("shops")
@@ -527,11 +592,13 @@
             .in("id", shopIds);
 
         if (shopsError) {
-            list.textContent = "Could not load shop names: " + shopsError.message;
+            list.textContent =
+                "Could not load shop names: " + shopsError.message;
             return;
         }
 
         const shopNames = {};
+
         (shops || []).forEach(function (shop) {
             shopNames[shop.id] = shop.name;
         });
@@ -539,8 +606,11 @@
         list.innerHTML = payments.map(function (payment) {
             return `
                 <div class="ayanet-subscription-card">
+
                     <strong>Shop:</strong>
-                    ${escapeHTML(shopNames[payment.shop_id] || payment.shop_id)}<br>
+                    ${escapeHTML(
+                        shopNames[payment.shop_id] || payment.shop_id
+                    )}<br>
 
                     <strong>M-Pesa code:</strong>
                     ${escapeHTML(payment.transaction_code)}<br>
@@ -549,9 +619,10 @@
                     KSh ${escapeHTML(payment.amount)}<br>
 
                     <strong>Submitted:</strong>
-                    ${escapeHTML(kenyaDate(payment.created_at))}<br>
+                    ${escapeHTML(kenyaDate(payment.submitted_at))}<br>
 
                     <label>Admin note (optional)</label>
+
                     <input
                         type="text"
                         id="ayanetNote_${escapeHTML(payment.id)}"
@@ -571,21 +642,28 @@
                         data-decision="rejected">
                         Reject Payment
                     </button>
+
                 </div>
             `;
         }).join("");
 
-        list.querySelectorAll("button[data-payment-id]").forEach(function (button) {
-            button.addEventListener("click", reviewPayment);
-        });
+        list.querySelectorAll("button[data-payment-id]")
+            .forEach(function (button) {
+                button.addEventListener("click", reviewPayment);
+            });
     }
 
     async function reviewPayment(event) {
         const button = event.currentTarget;
+
         const paymentId = button.dataset.paymentId;
         const decision = button.dataset.decision;
+
         const noteInput = el("ayanetNote_" + paymentId);
-        const note = noteInput ? noteInput.value.trim() : "";
+
+        const note = noteInput
+            ? noteInput.value.trim()
+            : "";
 
         const question = decision === "approved"
             ? "Approve this M-Pesa payment and unlock the shop for one month?"
@@ -596,7 +674,7 @@
         button.disabled = true;
         button.textContent = "Processing...";
 
-        const { error } = await db.rpc(
+        const { data, error } = await db.rpc(
             "review_shop_subscription_payment",
             {
                 p_payment_id: paymentId,
@@ -607,10 +685,19 @@
 
         if (error) {
             alert("Payment review failed: " + error.message);
+
             button.disabled = false;
+
             button.textContent = decision === "approved"
                 ? "Approve Payment"
                 : "Reject Payment";
+
+            return;
+        }
+
+        if (data !== true) {
+            alert("The payment review was not confirmed.");
+            button.disabled = false;
             return;
         }
 
@@ -635,10 +722,12 @@
         createPanel();
 
         const panel = el("ayanetSubscriptionPanel");
+
         if (panel) {
             panel.style.display = "block";
             panel.classList.remove("ayanet-locked");
-            panel.innerHTML = "<p>Checking shop subscription...</p>";
+            panel.innerHTML =
+                "<p>Checking shop subscription...</p>";
         }
 
         showOperationalSections(false);
@@ -658,34 +747,44 @@
                 await showLockedShop(shop, state);
             }
 
+            if (thisCheck !== checkNumber) return;
+
             if (isPlatformAdmin) {
                 if (panel) panel.style.display = "block";
                 await loadAdminPayments();
             }
+
         } catch (error) {
             console.error("Subscription check failed:", error);
 
             showOperationalSections(false);
 
-            const panel = el("ayanetSubscriptionPanel");
             if (panel) {
                 panel.style.display = "block";
+
                 panel.innerHTML = `
                     <h2>Subscription Check</h2>
+
                     <p class="ayanet-subscription-error">
                         Could not verify this shop's subscription.
                     </p>
+
                     <p>${escapeHTML(error.message)}</p>
-                    <button onclick="window.ayanetRefreshSubscription()">
+
+                    <button id="ayanetRetrySubscription">
                         Try Again
                     </button>
                 `;
+
+                el("ayanetRetrySubscription")
+                    .addEventListener("click", refreshCurrentShop);
             }
         }
     }
 
     async function start() {
-        if (!window.supabase || !window.supabase.createClient) {
+        if (!window.supabase ||
+            !window.supabase.createClient) {
             console.error("Supabase library was not found.");
             return;
         }
@@ -693,29 +792,37 @@
         addStyles();
         createPanel();
 
-        db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        db = window.supabase.createClient(
+            SUPABASE_URL,
+            SUPABASE_KEY
+        );
 
         const { data, error } = await db.auth.getSession();
 
         if (error || !data.session) return;
 
         currentUser = data.session.user;
+
         isPlatformAdmin = await checkPlatformAdmin();
 
         window.ayanetRefreshSubscription = refreshCurrentShop;
 
-        window.addEventListener("ayanet-shop-changed", function (event) {
-            const detail = event.detail || {};
+        window.addEventListener(
+            "ayanet-shop-changed",
+            function (event) {
+                const detail = event.detail || {};
 
-            currentShopId = detail.shopId || window.AYANET_CURRENT_SHOP_ID || null;
-            currentShopName = detail.shopName || window.AYANET_CURRENT_SHOP_NAME || "";
+                currentShopId =
+                    detail.shopId ||
+                    window.AYANET_CURRENT_SHOP_ID ||
+                    null;
 
-            refreshCurrentShop();
-        });
+                refreshCurrentShop();
+            }
+        );
 
         if (window.AYANET_CURRENT_SHOP_ID) {
             currentShopId = window.AYANET_CURRENT_SHOP_ID;
-            currentShopName = window.AYANET_CURRENT_SHOP_NAME || "";
             await refreshCurrentShop();
         }
 
@@ -723,6 +830,9 @@
             if (event === "SIGNED_OUT" || !session) {
                 currentUser = null;
                 currentShopId = null;
+
+                checkNumber++;
+
                 showOperationalSections(true);
                 hidePanel();
             }
