@@ -1,12 +1,11 @@
 
 /* =========================================================
    AYANET SHOP SUBSCRIPTION SYSTEM
-   MONTHLY SUBSCRIPTION: KSh 500
-   FREE TRIAL: 7 DAYS
+   KSh 500 MONTHLY
+   7-DAY FREE TRIAL
    AYANET SHOP: FREE FOREVER
-   MANUAL M-PESA PAYMENT APPROVAL
-   PAYMENT DATE COLUMN: submitted_at
-   PRESERVES EXISTING SHOP DATA
+   SAFARICOM M-PESA STK PUSH
+   SUPER ADMIN MANUAL APPROVAL PRESERVED
 ========================================================= */
 
 (function () {
@@ -25,6 +24,7 @@
     let currentShopId = null;
     let isPlatformAdmin = false;
     let checkNumber = 0;
+    let paymentInProgress = false;
 
     const operationalSections = [
         "serviceManagementSection",
@@ -338,42 +338,31 @@
                     <h3>Monthly Subscription: KSh ${MONTHLY_PRICE}</h3>
 
                     <p>
-                        Pay KSh ${MONTHLY_PRICE} using M-Pesa to the
-                        AYANET payment details provided by the platform
-                        administrator.
-                    </p>
-
-                    <p>
-                        After paying, enter your M-Pesa transaction code.
+                        Enter your registered Kenyan M-Pesa phone number.
+                        Safaricom will send a payment request to your phone.
                     </p>
 
                     <form id="ayanetSubscriptionPaymentForm">
 
-                        <label>M-Pesa transaction code</label>
+                        <label>M-Pesa phone number</label>
 
                         <input
-                            type="text"
-                            id="ayanetMpesaCode"
-                            maxlength="30"
-                            placeholder="Example: QWE1234567"
+                            type="tel"
+                            id="ayanetMpesaPhone"
+                            placeholder="0712345678 or 254712345678"
+                            maxlength="15"
+                            autocomplete="tel"
                             required
                         >
 
-                        <label>Amount paid (KSh)</label>
-
-                        <input
-                            type="number"
-                            id="ayanetPaymentAmount"
-                            value="${MONTHLY_PRICE}"
-                            min="${MONTHLY_PRICE}"
-                            step="1"
-                            required
-                        >
+                        <p>
+                            <strong>Amount: KSh ${MONTHLY_PRICE}</strong>
+                        </p>
 
                         <button
                             class="ayanet-pay-button"
                             type="submit">
-                            Submit Payment for Verification
+                            Pay KSh ${MONTHLY_PRICE} with M-Pesa
                         </button>
 
                     </form>
@@ -467,70 +456,86 @@
                     "Payment Already Submitted - Awaiting Approval";
             }
 
-            const codeInput = el("ayanetMpesaCode");
-            const amountInput = el("ayanetPaymentAmount");
+            const phoneInput = el("ayanetMpesaPhone");
 
-            if (codeInput) codeInput.disabled = true;
-            if (amountInput) amountInput.disabled = true;
+            if (phoneInput) phoneInput.disabled = true;
         }
     }
 
     async function submitPayment(event) {
         event.preventDefault();
 
-        const code = el("ayanetMpesaCode")
-            .value.trim().toUpperCase();
+        if (paymentInProgress) return;
 
-        const amount = Number(
-            el("ayanetPaymentAmount").value
-        );
+        const phoneInput = el("ayanetMpesaPhone");
+
+        const phone = phoneInput
+            ? phoneInput.value.trim()
+            : "";
 
         const button = event.target.querySelector("button");
 
-        if (!code) {
-            message("Please enter your M-Pesa transaction code.", true);
+        if (!currentShopId) {
+            message("Please select your shop and try again.", true);
             return;
         }
 
-        if (amount !== MONTHLY_PRICE) {
-            message(
-                "Please enter the exact monthly subscription amount: KSh 500.",
-                true
-            );
+        if (!phone) {
+            message("Please enter your M-Pesa phone number.", true);
             return;
         }
 
+        paymentInProgress = true;
         button.disabled = true;
-        button.textContent = "Submitting...";
+        button.textContent = "Sending M-Pesa request...";
 
-        const { data, error } = await db.rpc(
-            "submit_shop_subscription_payment",
-            {
-                p_shop_id: currentShopId,
-                p_transaction_code: code,
-                p_amount: amount
+        try {
+            const { data, error } = await db.functions.invoke(
+                "mpesa-stk-push",
+                {
+                    body: {
+                        shop_id: currentShopId,
+                        phone: phone,
+                        amount: MONTHLY_PRICE
+                    }
+                }
+            );
+
+            if (error) {
+                throw new Error(
+                    error.message || "Could not send M-Pesa request."
+                );
             }
-        );
 
-        if (error) {
+            if (!data || data.success !== true) {
+                throw new Error(
+                    data?.error || "M-Pesa request was not successful."
+                );
+            }
+
             message(
-                "Payment submission failed: " + error.message,
+                "M-Pesa request sent! Check your phone and enter your M-Pesa PIN to complete payment. Your payment will remain pending until AYANET Super Admin approves it.",
+                false
+            );
+
+            button.textContent = "M-Pesa Request Sent";
+
+            phoneInput.disabled = true;
+
+        } catch (error) {
+            console.error("M-Pesa payment error:", error);
+
+            message(
+                error.message || "Payment request failed. Please try again.",
                 true
             );
 
             button.disabled = false;
             button.textContent =
-                "Submit Payment for Verification";
+                "Pay KSh 500 with M-Pesa";
 
-            return;
+            paymentInProgress = false;
         }
-
-        message(
-            "Payment submitted successfully. Please wait for AYANET administrator verification.",
-            false
-        );
-
-        await loadPaymentHistory(currentShopId);
     }
 
     async function loadAdminPayments() {
@@ -817,6 +822,7 @@
                     window.AYANET_CURRENT_SHOP_ID ||
                     null;
 
+                paymentInProgress = false;
                 refreshCurrentShop();
             }
         );
@@ -830,6 +836,7 @@
             if (event === "SIGNED_OUT" || !session) {
                 currentUser = null;
                 currentShopId = null;
+                paymentInProgress = false;
 
                 checkNumber++;
 
