@@ -1,23 +1,18 @@
 
-/* =====================================
-   AYANET MULTI-SHOP SALES CART
-   PRODUCT SEARCH
-   SHOP-SPECIFIC PRODUCTS
-   STOCK VALIDATION
-   MULTI-PRODUCT SALES
-   SHOP-SPECIFIC PDF RECEIPTS
-   KENYA DATE AND TIME
-===================================== */
+/* =====================================================
+   AYANET MULTI-SHOP SALES CART + CUSTOMER M-PESA
+   Product search | Shop-specific products | Stock checks
+   Multi-product cart | Confirmed-payment sales | PDF receipts
+   Kenya date and time
+===================================================== */
 
 document.addEventListener("DOMContentLoaded", function () {
-
     const db = window.supabase.createClient(
         "https://jltadhukraspfdaxbvwo.supabase.co",
         "sb_publishable_tItrrAg_q9xSCskecgc5Jg_bJkxsOiu"
     );
 
     const get = id => document.getElementById(id);
-
     let products = [];
     let cart = [];
     let lastReceipt = null;
@@ -25,12 +20,13 @@ document.addEventListener("DOMContentLoaded", function () {
     let loadingShopId = null;
     let productSearchInput = null;
     let productSearchResults = null;
+    let pendingCheckoutId = null;
+    let pendingReceiptNumber = null;
 
     function currentShopId() {
         return window.AYANET_CURRENT_SHOP_ID || null;
     }
 
-    // GET THE NAME OF THE CURRENTLY SELECTED SHOP
     function currentShopName() {
         return window.AYANET_CURRENT_SHOP_NAME || "Your Shop";
     }
@@ -54,10 +50,7 @@ document.addEventListener("DOMContentLoaded", function () {
             month: "2-digit",
             day: "2-digit"
         }).format(new Date()).replace(/-/g, "");
-
-        const random = Math.random().toString(36)
-            .substring(2, 8).toUpperCase();
-
+        const random = Math.random().toString(36).substring(2, 8).toUpperCase();
         return "AY-" + date + "-" + random;
     }
 
@@ -67,20 +60,54 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function calculateTotal() {
-        return cart.reduce(
-            (sum, item) => sum + item.price * item.quantity,
-            0
-        );
+        return cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    }
+
+    function ensureMpesaPhoneInput() {
+        if (get("cartMpesaPhone")) return get("cartMpesaPhone");
+
+        const customer = get("cartCustomerName");
+        const anchor = customer?.parentNode || get("completeCartSaleButton")?.parentNode;
+        if (!anchor) return null;
+
+        const wrapper = document.createElement("div");
+        wrapper.id = "cartMpesaPhoneWrapper";
+        wrapper.style.margin = "10px 0";
+
+        const label = document.createElement("label");
+        label.htmlFor = "cartMpesaPhone";
+        label.textContent = "Customer M-Pesa phone number";
+        label.style.display = "block";
+        label.style.fontWeight = "600";
+        label.style.marginBottom = "5px";
+
+        const input = document.createElement("input");
+        input.id = "cartMpesaPhone";
+        input.type = "tel";
+        input.inputMode = "tel";
+        input.autocomplete = "tel";
+        input.placeholder = "07XXXXXXXX or 2547XXXXXXXX";
+        input.style.width = "100%";
+        input.style.boxSizing = "border-box";
+        input.style.padding = "12px";
+        input.style.border = "1px solid #ccc";
+        input.style.borderRadius = "6px";
+
+        wrapper.append(label, input);
+        if (customer?.parentNode) {
+            customer.parentNode.insertBefore(wrapper, customer.nextSibling);
+        } else {
+            anchor.insertBefore(wrapper, get("completeCartSaleButton") || null);
+        }
+        return input;
     }
 
     function renderCart() {
         const container = get("salesCartItems");
         const totalElement = get("salesCartTotal");
-
         if (!container || !totalElement) return;
 
         container.innerHTML = "";
-
         if (!cart.length) {
             container.textContent = "No products added yet.";
             totalElement.textContent = "0.00";
@@ -95,49 +122,33 @@ document.addEventListener("DOMContentLoaded", function () {
             name.textContent = item.name;
 
             const details = document.createElement("p");
-            details.textContent =
-                item.quantity + " × KSh " + money(item.price) +
+            details.textContent = item.quantity + " × KSh " + money(item.price) +
                 " = KSh " + money(item.quantity * item.price);
 
             const changeButton = document.createElement("button");
             changeButton.type = "button";
             changeButton.textContent = "Change Quantity";
-
+            changeButton.disabled = savingSale;
             changeButton.onclick = function () {
-                const answer = prompt(
-                    "Enter new quantity for " + item.name + ":",
-                    item.quantity
-                );
-
+                const answer = prompt("Enter new quantity for " + item.name + ":", item.quantity);
                 if (answer === null) return;
-
                 const quantity = Number(answer);
-
                 if (!Number.isInteger(quantity) || quantity <= 0) {
                     alert("Enter a valid whole number greater than zero.");
                     return;
                 }
-
-                const product = products.find(
-                    p => String(p.id) === String(item.product_id)
-                );
-
+                const product = products.find(p => String(p.id) === String(item.product_id));
                 if (!product) {
                     showMessage("This product is no longer available.");
                     return;
                 }
-
-                const otherQuantity = cart.reduce((sum, other, i) => {
-                    return i !== index &&
-                        String(other.product_id) === String(item.product_id)
-                        ? sum + other.quantity : sum;
-                }, 0);
-
+                const otherQuantity = cart.reduce((sum, other, i) =>
+                    i !== index && String(other.product_id) === String(item.product_id)
+                        ? sum + other.quantity : sum, 0);
                 if (quantity + otherQuantity > Number(product.stock)) {
                     alert("Not enough stock. Available: " + product.stock);
                     return;
                 }
-
                 item.quantity = quantity;
                 renderCart();
             };
@@ -145,7 +156,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const removeButton = document.createElement("button");
             removeButton.type = "button";
             removeButton.textContent = "Remove";
-
+            removeButton.disabled = savingSale;
             removeButton.onclick = function () {
                 cart.splice(index, 1);
                 renderCart();
@@ -154,14 +165,11 @@ document.addEventListener("DOMContentLoaded", function () {
             card.append(name, details, changeButton, removeButton);
             container.appendChild(card);
         });
-
         totalElement.textContent = money(calculateTotal());
     }
 
-    // CREATE THE PRODUCT SEARCH BOX
     function createProductSearch() {
         const select = get("cartProduct");
-
         if (!select || !select.parentNode) return;
 
         productSearchInput = document.createElement("input");
@@ -185,43 +193,26 @@ document.addEventListener("DOMContentLoaded", function () {
 
         select.parentNode.insertBefore(productSearchInput, select);
         select.parentNode.insertBefore(productSearchResults, select);
-
         select.style.display = "none";
-
-        productSearchInput.addEventListener(
-            "input",
-            renderProductSearchResults
-        );
-
-        productSearchInput.addEventListener("keydown", function (event) {
-            if (event.key === "Escape") {
-                productSearchResults.style.display = "none";
-            }
+        productSearchInput.addEventListener("input", renderProductSearchResults);
+        productSearchInput.addEventListener("keydown", event => {
+            if (event.key === "Escape") productSearchResults.style.display = "none";
         });
-
-        document.addEventListener("click", function (event) {
-            if (
-                event.target !== productSearchInput &&
-                !productSearchResults.contains(event.target)
-            ) {
+        document.addEventListener("click", event => {
+            if (event.target !== productSearchInput && !productSearchResults.contains(event.target)) {
                 productSearchResults.style.display = "none";
             }
         });
     }
 
-    // SHOW MATCHING PRODUCTS
     function renderProductSearchResults() {
         if (!productSearchInput || !productSearchResults) return;
-
         const query = productSearchInput.value.trim().toLowerCase();
-
         productSearchResults.innerHTML = "";
-
         if (!query) {
             productSearchResults.style.display = "none";
             return;
         }
-
         const matches = products.filter(product =>
             String(product.name || "").toLowerCase().includes(query)
         ).slice(0, 20);
@@ -230,7 +221,6 @@ document.addEventListener("DOMContentLoaded", function () {
             const empty = document.createElement("div");
             empty.textContent = "No matching products found.";
             empty.style.padding = "10px";
-
             productSearchResults.appendChild(empty);
             productSearchResults.style.display = "block";
             return;
@@ -238,524 +228,394 @@ document.addEventListener("DOMContentLoaded", function () {
 
         matches.forEach(product => {
             const result = document.createElement("button");
-
             result.type = "button";
-            result.textContent =
-                product.name + " — Stock: " + product.stock +
+            result.textContent = product.name + " — Stock: " + product.stock +
                 " — KSh " + money(product.price);
-
             result.style.display = "block";
             result.style.width = "100%";
             result.style.textAlign = "left";
             result.style.padding = "12px";
             result.style.margin = "2px 0";
             result.style.cursor = "pointer";
-
             result.addEventListener("click", function () {
                 get("cartProduct").value = String(product.id);
-
                 productSearchInput.value = product.name;
                 productSearchResults.style.display = "none";
-
-                get("cartQuantity").focus();
+                get("cartQuantity")?.focus();
             });
-
             productSearchResults.appendChild(result);
         });
-
         productSearchResults.style.display = "block";
     }
 
     async function loadCartProducts() {
         const select = get("cartProduct");
         if (!select) return;
-
         const shopId = currentShopId();
-
         products = [];
         select.innerHTML = "";
 
         const first = document.createElement("option");
         first.value = "";
-
         if (!shopId) {
             first.textContent = "Select a shop first";
             select.appendChild(first);
             showMessage("Waiting for your shop selection...");
             return;
         }
-
         first.textContent = "Loading products...";
         select.appendChild(first);
-
         loadingShopId = shopId;
 
         try {
-            const { data, error } = await db
-                .from("products")
+            const { data, error } = await db.from("products")
                 .select("id, name, price, stock, shop_id")
-                .eq("shop_id", shopId)
-                .order("name");
-
+                .eq("shop_id", shopId).order("name");
             if (error) throw error;
-
             if (currentShopId() !== shopId) return;
-
             products = data || [];
-
             select.innerHTML = "";
-
             const option = document.createElement("option");
             option.value = "";
             option.textContent = "Choose a product";
             select.appendChild(option);
-
             products.forEach(product => {
                 const productOption = document.createElement("option");
-
                 productOption.value = product.id;
-                productOption.textContent =
-                    product.name + " — Stock: " + product.stock +
+                productOption.textContent = product.name + " — Stock: " + product.stock +
                     " — KSh " + money(product.price);
-
                 select.appendChild(productOption);
             });
-
-            if (productSearchInput) {
-                productSearchInput.value = "";
-            }
-
-            if (productSearchResults) {
-                productSearchResults.style.display = "none";
-            }
-
-            if (!products.length) {
-                showMessage("No products found in this shop.");
-            } else {
-                showMessage("Products loaded. Search and add items.");
-            }
-
+            if (productSearchInput) productSearchInput.value = "";
+            if (productSearchResults) productSearchResults.style.display = "none";
+            showMessage(products.length
+                ? "Products loaded. Search and add items."
+                : "No products found in this shop.");
         } catch (error) {
             if (currentShopId() !== shopId) return;
-
-            select.innerHTML =
-                '<option value="">Could not load products</option>';
-
+            select.innerHTML = '<option value="">Could not load products</option>';
             showMessage("Product loading failed: " + error.message);
-
         } finally {
-            if (loadingShopId === shopId) {
-                loadingShopId = null;
-            }
+            if (loadingShopId === shopId) loadingShopId = null;
         }
     }
 
     function addCartItem() {
+        if (savingSale || pendingCheckoutId) {
+            showMessage("Please finish checking the pending M-Pesa payment first.");
+            return;
+        }
         if (!currentShopId()) {
             showMessage("Select a shop before adding products.");
             return;
         }
-
         const productSelect = get("cartProduct");
         const quantityElement = get("cartQuantity");
-
         if (!productSelect || !quantityElement) return;
-
         const productId = productSelect.value;
         const quantity = Number(quantityElement.value);
-
         if (!productId) {
             showMessage("Please search for and select a product.");
             return;
         }
-
         if (!Number.isInteger(quantity) || quantity <= 0) {
             showMessage("Enter a valid whole-number quantity.");
             return;
         }
-
-        const product = products.find(
-            item => String(item.id) === String(productId)
-        );
-
+        const product = products.find(item => String(item.id) === String(productId));
         if (!product) {
             showMessage("Product not found. Refresh the product list.");
             return;
         }
-
-        const existing = cart.find(
-            item => String(item.product_id) === String(product.id)
-        );
-
-        const requestedQuantity =
-            quantity + (existing ? existing.quantity : 0);
-
+        const existing = cart.find(item => String(item.product_id) === String(product.id));
+        const requestedQuantity = quantity + (existing ? existing.quantity : 0);
         if (requestedQuantity > Number(product.stock)) {
-            showMessage(
-                "Not enough stock for " + product.name +
-                ". Available stock: " + product.stock
-            );
+            showMessage("Not enough stock for " + product.name + ". Available stock: " + product.stock);
             return;
         }
-
-        if (existing) {
-            existing.quantity += quantity;
-        } else {
-            cart.push({
-                product_id: product.id,
-                name: product.name,
-                price: Number(product.price),
-                quantity: quantity
-            });
-        }
-
+        if (existing) existing.quantity += quantity;
+        else cart.push({
+            product_id: product.id,
+            name: product.name,
+            price: Number(product.price),
+            quantity
+        });
         quantityElement.value = "1";
         productSelect.value = "";
-
-        if (productSearchInput) {
-            productSearchInput.value = "";
-        }
-
-        if (productSearchResults) {
-            productSearchResults.style.display = "none";
-        }
-
+        if (productSearchInput) productSearchInput.value = "";
+        if (productSearchResults) productSearchResults.style.display = "none";
         showMessage(product.name + " added to cart.");
         renderCart();
     }
 
-    // DOWNLOAD SHOP-SPECIFIC PDF RECEIPT
     function downloadReceipt() {
         if (!lastReceipt) {
             showMessage("There is no completed receipt to download.");
             return;
         }
-
         try {
             if (!window.jspdf || !window.jspdf.jsPDF) {
                 throw new Error("PDF service is unavailable.");
             }
-
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF();
             const receipt = lastReceipt;
             const pageWidth = doc.internal.pageSize.getWidth();
-
-            // USE THE REGISTERED SHOP NAME, NOT AYANET
             const shopName = receipt.shopName || "Your Shop";
 
             doc.setFont("helvetica", "bold");
             doc.setFontSize(19);
-
-            const shopNameLines = doc.splitTextToSize(
-                shopName,
-                pageWidth - 30
-            );
-
-            doc.text(shopNameLines, pageWidth / 2, 20, {
-                align: "center"
-            });
-
-            let y = 20 + (shopNameLines.length * 8);
-
+            const shopNameLines = doc.splitTextToSize(shopName, pageWidth - 30);
+            doc.text(shopNameLines, pageWidth / 2, 20, { align: "center" });
+            let y = 20 + shopNameLines.length * 8;
             doc.setFontSize(12);
-            doc.text("SALES RECEIPT", pageWidth / 2, y, {
-                align: "center"
-            });
-
+            doc.text("SALES RECEIPT", pageWidth / 2, y, { align: "center" });
             y += 8;
-
             doc.setFont("helvetica", "normal");
             doc.setFontSize(10);
-
             doc.line(15, y, pageWidth - 15, y);
             y += 9;
-
-            doc.text("Receipt No: " + receipt.number, 15, y);
-            y += 7;
-
-            doc.text("Shop: " + shopName, 15, y);
-            y += 7;
-
-            doc.text("Date: " + receipt.date, 15, y);
-            y += 7;
-
-            doc.text(
-                "Customer: " + (receipt.customer || "Walk-in Customer"),
-                15, y
-            );
-
-            y += 12;
-
+            doc.text("Receipt No: " + receipt.number, 15, y); y += 7;
+            doc.text("Shop: " + shopName, 15, y); y += 7;
+            doc.text("Date: " + receipt.date, 15, y); y += 7;
+            doc.text("Customer: " + (receipt.customer || "Walk-in Customer"), 15, y); y += 12;
+            if (receipt.mpesaReceipt) {
+                doc.text("M-Pesa Receipt: " + receipt.mpesaReceipt, 15, y);
+                y += 8;
+            }
             doc.setFont("helvetica", "bold");
             doc.text("ITEM", 15, y);
             doc.text("QTY", 112, y);
             doc.text("PRICE", 135, y);
-            doc.text("TOTAL", pageWidth - 15, y, {
-                align: "right"
-            });
-
+            doc.text("TOTAL", pageWidth - 15, y, { align: "right" });
             y += 3;
             doc.line(15, y, pageWidth - 15, y);
             y += 7;
-
             doc.setFont("helvetica", "normal");
-
             receipt.items.forEach(item => {
-                if (y > 265) {
-                    doc.addPage();
-                    y = 20;
-                }
-
+                if (y > 265) { doc.addPage(); y = 20; }
                 const itemName = doc.splitTextToSize(item.name, 85);
-
                 doc.text(itemName, 15, y);
                 doc.text(String(item.quantity), 112, y);
                 doc.text(money(item.price), 135, y);
-                doc.text(money(item.total), pageWidth - 15, y, {
-                    align: "right"
-                });
-
+                doc.text(money(item.total), pageWidth - 15, y, { align: "right" });
                 y += Math.max(8, itemName.length * 5);
             });
-
             y += 5;
             doc.line(15, y, pageWidth - 15, y);
             y += 10;
-
             doc.setFont("helvetica", "bold");
             doc.setFontSize(13);
-
-            doc.text(
-                "GRAND TOTAL: KSh " + money(receipt.total),
-                pageWidth - 15, y,
-                { align: "right" }
-            );
-
+            doc.text("GRAND TOTAL: KSh " + money(receipt.total), pageWidth - 15, y, { align: "right" });
             y += 18;
-
             doc.setFont("helvetica", "normal");
             doc.setFontSize(11);
-
-            const thankYou = doc.splitTextToSize(
-                "Thank you for shopping with " + shopName + "!",
-                pageWidth - 30
-            );
-
-            doc.text(thankYou, pageWidth / 2, y, {
-                align: "center"
-            });
-
+            const thankYou = doc.splitTextToSize("Thank you for shopping with " + shopName + "!", pageWidth - 30);
+            doc.text(thankYou, pageWidth / 2, y, { align: "center" });
             y += thankYou.length * 6 + 3;
-
-            doc.text(
-                "We appreciate your business.",
-                pageWidth / 2, y,
-                { align: "center"
-            });
-
+            doc.text("We appreciate your business.", pageWidth / 2, y, { align: "center" });
             doc.save(receipt.number + ".pdf");
             showMessage("Receipt downloaded successfully.");
-
         } catch (error) {
             console.error("Receipt error:", error);
             showMessage("Receipt download failed: " + error.message);
         }
     }
 
-    async function completeCartSale() {
-        if (savingSale) return;
-
-        const shopId = currentShopId();
-
-        if (!shopId) {
-            showMessage("Select a shop before recording sales.");
-            return;
-        }
-
-        if (!cart.length) {
-            showMessage("Your cart is empty. Add products first.");
-            return;
-        }
-
-        const invalidItem = cart.some(item =>
-            !products.some(product =>
-                String(product.id) === String(item.product_id)
-            )
-        );
-
-        if (invalidItem) {
-            showMessage("The cart contains an item from another shop.");
-            return;
-        }
-
-        const customerElement = get("cartCustomerName");
-        const customer = customerElement
-            ? customerElement.value.trim() : "";
-
-        const total = calculateTotal();
-        const shopName = currentShopName();
-
-        if (!confirm(
-            "Confirm this sale for " + shopName + "?\n\n" +
-            "Products: " + cart.length +
-            "\nTotal: KSh " + money(total) +
-            "\nCustomer: " + (customer || "Walk-in Customer")
-        )) return;
-
+    function setCheckoutButton(label, disabled) {
         const button = get("completeCartSaleButton");
-        savingSale = true;
+        if (!button) return;
+        button.disabled = disabled;
+        button.textContent = label;
+    }
 
-        if (button) {
-            button.disabled = true;
-            button.textContent = "Saving Sale...";
+    async function finishPaidSale(statusData) {
+        const rows = statusData.sale_details;
+        if (!Array.isArray(rows) || !rows.length) {
+            throw new Error("Payment is recorded, but receipt details are not available yet. Please check payment status again.");
         }
-
-        showMessage("Recording your sale. Please wait...");
-
-        const receiptNumber = makeReceiptNumber();
-
-        const items = cart.map(item => ({
-            product_id: item.product_id,
-            quantity: item.quantity
+        const savedItems = rows.map(row => ({
+            name: row.product_name,
+            quantity: Number(row.quantity),
+            price: Number(row.price),
+            total: Number(row.total)
         }));
+        const savedTotal = savedItems.reduce((sum, item) => sum + item.total, 0);
+        lastReceipt = {
+            number: statusData.receipt_number || pendingReceiptNumber,
+            date: kenyaDateTime(),
+            customer: statusData.customer_name || (get("cartCustomerName")?.value.trim() || ""),
+            shopName: currentShopName(),
+            items: savedItems,
+            total: savedTotal,
+            mpesaReceipt: statusData.mpesa_receipt_number || ""
+        };
+        cart = [];
+        pendingCheckoutId = null;
+        pendingReceiptNumber = null;
+        renderCart();
+        if (get("cartCustomerName")) get("cartCustomerName").value = "";
+        if (get("cartMpesaPhone")) get("cartMpesaPhone").value = "";
+        showMessage("M-Pesa payment confirmed! Sale recorded. Receipt: " + lastReceipt.number);
+        downloadReceipt();
+        await loadCartProducts();
+        if (confirm("Payment confirmed and sale saved. Refresh the dashboard so stock and reports update?")) {
+            window.location.reload();
+        }
+    }
 
+    async function checkPaymentStatus(checkoutId) {
+        const { data, error } = await db.functions.invoke("mpesa-payment-status", {
+            body: { checkout_request_id: checkoutId }
+        });
+        if (error) throw error;
+        if (!data || !data.success) throw new Error(data?.error || "Could not check payment status.");
+        if (data.status === "recorded") {
+            await finishPaidSale(data);
+            return "recorded";
+        }
+        if (data.status === "failed") {
+            pendingCheckoutId = null;
+            pendingReceiptNumber = null;
+            setCheckoutButton("Pay with M-Pesa", false);
+            showMessage("M-Pesa payment was not completed. The cart is still available. You may try again.");
+            return "failed";
+        }
+        if (data.status === "paid") {
+            showMessage("Payment received. AYANET is recording the sale. Please wait; do not start another payment.");
+            return "paid";
+        }
+        showMessage("Waiting for the customer to enter the M-Pesa PIN and approve payment...");
+        return "initiated";
+    }
+
+    async function pollPayment(checkoutId) {
+        savingSale = true;
+        setCheckoutButton("Checking M-Pesa Payment...", true);
+        const started = Date.now();
         try {
-            const { data, error } = await db.rpc("record_multi_sale", {
-                p_items: items,
-                p_receipt_number: receiptNumber
-            });
-
-            if (error) throw error;
-
-            if (!data || !data.length) {
-                throw new Error("The database returned no sale records.");
+            while (Date.now() - started < 180000) {
+                const status = await checkPaymentStatus(checkoutId);
+                if (status === "recorded" || status === "failed") return;
+                await new Promise(resolve => setTimeout(resolve, 4000));
             }
-
-            const savedItems = data.map(row => ({
-                name: row.product_name,
-                quantity: Number(row.quantity),
-                price: Number(row.price),
-                total: Number(row.total)
-            }));
-
-            const savedTotal = savedItems.reduce(
-                (sum, item) => sum + item.total, 0
-            );
-
-            lastReceipt = {
-                number: receiptNumber,
-                date: kenyaDateTime(),
-                customer: customer,
-                shopName: shopName,
-                items: savedItems,
-                total: savedTotal
-            };
-
-            cart = [];
-            renderCart();
-
-            if (customerElement) {
-                customerElement.value = "";
-            }
-
-            showMessage(
-                "Sale saved successfully! Receipt: " + receiptNumber
-            );
-
-            downloadReceipt();
-
-            await loadCartProducts();
-
-            if (confirm(
-                "Sale saved successfully.\n\n" +
-                "Refresh the dashboard so stock and reports update?"
-            )) {
-                window.location.reload();
-            }
-
+            showMessage("Payment is still pending. Do not send another prompt. Click the button to check this same payment again.");
+            setCheckoutButton("Check M-Pesa Payment", false);
         } catch (error) {
-            console.error("Multi-product sale error:", error);
-            showMessage("Sale could not be completed: " + error.message);
-
+            console.error("Payment status check error:", error);
+            showMessage("Could not check payment status: " + error.message + ". Your cart is safe; do not start another payment.");
+            setCheckoutButton("Check M-Pesa Payment", false);
         } finally {
             savingSale = false;
+            if (!pendingCheckoutId) setCheckoutButton("Pay with M-Pesa", false);
+        }
+    }
 
-            if (button) {
-                button.disabled = false;
-                button.textContent = "Complete Sale & Download Receipt";
+    async function completeCartSale() {
+        if (savingSale) return;
+        if (pendingCheckoutId) {
+            await pollPayment(pendingCheckoutId);
+            return;
+        }
+        const shopId = currentShopId();
+        if (!shopId) { showMessage("Select a shop before recording sales."); return; }
+        if (!cart.length) { showMessage("Your cart is empty. Add products first."); return; }
+        const invalidItem = cart.some(item => !products.some(product => String(product.id) === String(item.product_id)));
+        if (invalidItem) { showMessage("The cart contains an item from another shop."); return; }
+
+        const customerElement = get("cartCustomerName");
+        const customer = customerElement ? customerElement.value.trim() : "";
+        const phoneElement = ensureMpesaPhoneInput();
+        const phone = phoneElement ? phoneElement.value.trim() : "";
+        if (!phone) { showMessage("Enter the customer's M-Pesa phone number first."); phoneElement?.focus(); return; }
+
+        const total = calculateTotal();
+        if (!Number.isSafeInteger(total) || total <= 0) {
+            showMessage("M-Pesa checkout requires a positive whole-number total in KSh.");
+            return;
+        }
+        const shopName = currentShopName();
+        if (!confirm(
+            "Send an M-Pesa payment request for " + shopName + "?\n\n" +
+            "Products: " + cart.length + "\nTotal: KSh " + money(total) +
+            "\nCustomer: " + (customer || "Walk-in Customer") + "\nPhone: " + phone +
+            "\n\nThe customer will enter their M-Pesa PIN on their phone."
+        )) return;
+
+        savingSale = true;
+        setCheckoutButton("Sending M-Pesa Prompt...", true);
+        showMessage("Contacting Safaricom. Please wait...");
+        const receiptNumber = makeReceiptNumber();
+        const items = cart.map(item => ({ product_id: item.product_id, quantity: item.quantity }));
+
+        try {
+            const { data, error } = await db.functions.invoke("mpesa-stk-push", {
+                body: {
+                    phone,
+                    shop_id: shopId,
+                    customer_name: customer,
+                    receipt_number: receiptNumber,
+                    items
+                }
+            });
+            if (error) throw error;
+            if (!data || data.success !== true || !data.checkout_request_id) {
+                throw new Error(data?.error || data?.warning || "Safaricom did not confirm that the prompt was sent.");
             }
+            pendingCheckoutId = data.checkout_request_id;
+            pendingReceiptNumber = receiptNumber;
+            showMessage("M-Pesa prompt sent to " + phone + ". Ask the customer to check their phone and enter their PIN. Do not close this page.");
+            savingSale = false;
+            await pollPayment(pendingCheckoutId);
+        } catch (error) {
+            console.error("M-Pesa checkout error:", error);
+            showMessage("M-Pesa request could not be started: " + error.message + ". Your cart has not been recorded.");
+        } finally {
+            savingSale = false;
+            if (!pendingCheckoutId) setCheckoutButton("Pay with M-Pesa", false);
         }
     }
 
     // BUTTON EVENTS
-    const addButton = get("addCartItemButton");
-
-    if (addButton) {
-        addButton.addEventListener("click", addCartItem);
-    }
-
-    const completeButton = get("completeCartSaleButton");
-
-    if (completeButton) {
-        completeButton.addEventListener("click", completeCartSale);
-    }
+    get("addCartItemButton")?.addEventListener("click", addCartItem);
+    get("completeCartSaleButton")?.addEventListener("click", completeCartSale);
 
     // REFRESH PRODUCTS BUTTON
     const refreshButton = document.createElement("button");
     refreshButton.type = "button";
     refreshButton.textContent = "Load / Refresh Products";
-
     const productSelect = get("cartProduct");
-
-    if (productSelect && productSelect.parentNode) {
-        productSelect.parentNode.insertBefore(
-            refreshButton,
-            productSelect.nextSibling
-        );
-
+    if (productSelect?.parentNode) {
+        productSelect.parentNode.insertBefore(refreshButton, productSelect.nextSibling);
         refreshButton.addEventListener("click", loadCartProducts);
     }
 
     // LAST RECEIPT BUTTON
-    const downloadButton = get("downloadLastReceiptButton");
-
-    if (downloadButton) {
-        downloadButton.addEventListener("click", downloadReceipt);
-    }
+    get("downloadLastReceiptButton")?.addEventListener("click", downloadReceipt);
 
     // SHOP CHANGE EVENT
     window.addEventListener("ayanet-shop-changed", function () {
+        if (pendingCheckoutId) {
+            showMessage("A payment is still pending for the previous shop. Check its payment before changing checkout.");
+            return;
+        }
         cart = [];
         products = [];
         lastReceipt = null;
-
-        if (productSearchInput) {
-            productSearchInput.value = "";
-        }
-
-        if (productSearchResults) {
-            productSearchResults.style.display = "none";
-        }
-
+        if (productSearchInput) productSearchInput.value = "";
+        if (productSearchResults) productSearchResults.style.display = "none";
         renderCart();
-
         showMessage("Shop changed. Products are being refreshed.");
         loadCartProducts();
     });
 
     // START
     createProductSearch();
+    ensureMpesaPhoneInput();
     renderCart();
-
     db.auth.onAuthStateChange(function (event, session) {
-        if (session && (
-            event === "SIGNED_IN" ||
-            event === "INITIAL_SESSION" ||
-            event === "TOKEN_REFRESHED"
-        )) {
+        if (session && ["SIGNED_IN", "INITIAL_SESSION", "TOKEN_REFRESHED"].includes(event)) {
             loadCartProducts();
         }
     });
-
 });
