@@ -1,18 +1,22 @@
 
 /* =====================================================
    AYANET MULTI-SHOP SALES CART + CUSTOMER M-PESA
-   COMPLETE VERSION
-   Improved payment error reporting
+   COMPLETE CORRECTED VERSION
+   Shared authenticated Supabase client
+   Explicit login token for Edge Functions
    Product search | Stock checks | Multi-product cart
    Confirmed-payment sales | PDF receipts
    Kenya date and time
 ===================================================== */
 
 document.addEventListener("DOMContentLoaded", function () {
-    const db = window.supabase.createClient(
-        "https://jltadhukraspfdaxbvwo.supabase.co",
-        "sb_publishable_tItrrAg_q9xSCskecgc5Jg_bJkxsOiu"
-    );
+
+    // USE THE SAME SUPABASE CLIENT AS THE DASHBOARD
+    const db = window.AYANET_SUPABASE ||
+        window.supabase.createClient(
+            "https://jltadhukraspfdaxbvwo.supabase.co",
+            "sb_publishable_tItrrAg_q9xSCskecgc5Jg_bJkxsOiu"
+        );
 
     const get = id => document.getElementById(id);
 
@@ -74,6 +78,29 @@ document.addEventListener("DOMContentLoaded", function () {
         );
     }
 
+    // GET THE CURRENT SIGNED-IN USER'S TOKEN
+    async function getAuthHeaders() {
+        const { data, error } = await db.auth.getSession();
+
+        if (error) {
+            throw new Error(
+                "Could not read your login session: " + error.message
+            );
+        }
+
+        const accessToken = data?.session?.access_token;
+
+        if (!accessToken) {
+            throw new Error(
+                "Your AYANET login session is missing. Please sign out and sign in again."
+            );
+        }
+
+        return {
+            Authorization: "Bearer " + accessToken
+        };
+    }
+
     function errorText(error) {
         if (!error) return "Unknown error.";
 
@@ -83,6 +110,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (error.details) parts.push(error.details);
         if (error.hint) parts.push(error.hint);
         if (error.code) parts.push("Code: " + error.code);
+
         if (error.context?.status) {
             parts.push("HTTP status: " + error.context.status);
         }
@@ -410,6 +438,7 @@ document.addEventListener("DOMContentLoaded", function () {
             });
 
             if (productSearchInput) productSearchInput.value = "";
+
             if (productSearchResults) {
                 productSearchResults.style.display = "none";
             }
@@ -499,6 +528,7 @@ document.addEventListener("DOMContentLoaded", function () {
         productSelect.value = "";
 
         if (productSearchInput) productSearchInput.value = "";
+
         if (productSearchResults) {
             productSearchResults.style.display = "none";
         }
@@ -718,9 +748,12 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     async function checkPaymentStatus(checkoutId) {
+        const headers = await getAuthHeaders();
+
         const { data, error } = await db.functions.invoke(
             "mpesa-payment-status",
             {
+                headers,
                 body: {
                     checkout_request_id: checkoutId
                 }
@@ -889,7 +922,7 @@ document.addEventListener("DOMContentLoaded", function () {
         savingSale = true;
         setCheckoutButton("Sending M-Pesa Prompt...", true);
 
-        showMessage("Contacting Safaricom. Please wait...");
+        showMessage("Checking your AYANET login and contacting Safaricom...");
 
         const receiptNumber = makeReceiptNumber();
 
@@ -899,9 +932,14 @@ document.addEventListener("DOMContentLoaded", function () {
         }));
 
         try {
+            // READ THE LATEST SIGNED-IN SESSION
+            const headers = await getAuthHeaders();
+
+            // SEND THE AUTHORIZATION TOKEN EXPLICITLY
             const { data, error } = await db.functions.invoke(
                 "mpesa-stk-push",
                 {
+                    headers,
                     body: {
                         phone,
                         shop_id: shopId,
@@ -1060,4 +1098,5 @@ document.addEventListener("DOMContentLoaded", function () {
             loadCartProducts();
         }
     });
+
 });
