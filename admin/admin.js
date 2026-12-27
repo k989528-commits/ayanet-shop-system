@@ -18,6 +18,9 @@ document.addEventListener("DOMContentLoaded", function () {
         "sb_publishable_tItrrAg_q9xSCskecgc5Jg_bJkxsOiu"
     );
 
+    // SHARE THE SAME LOGIN SESSION WITH SALES CART AND M-PESA
+    window.AYANET_SUPABASE = db;
+
     const get = id => document.getElementById(id);
     const LOW_STOCK_LEVEL = 20;
     const SHOP_TIMEZONE = "Africa/Nairobi";
@@ -96,7 +99,6 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function createShopSelector(shops, userId, isPlatformAdmin) {
-        // Only active shops may enter the operational dashboard.
         shops = (shops || []).filter(shop => shop.status === "active");
 
         if (!shops.length) {
@@ -164,7 +166,6 @@ document.addEventListener("DOMContentLoaded", function () {
             select.disabled = true;
 
             try {
-                // Recheck status from Supabase at the moment of switching.
                 const { data: freshShop, error: shopError } = await db
                     .from("shops")
                     .select("id,name,status")
@@ -176,7 +177,6 @@ document.addEventListener("DOMContentLoaded", function () {
                     throw new Error("This shop is no longer active. Dashboard access is blocked.");
                 }
 
-                // Recheck membership too; platform admins use the separate admin authority.
                 if (!isPlatformAdmin) {
                     const { data: membership, error: membershipError } = await db
                         .from("shop_members")
@@ -1706,7 +1706,6 @@ document.addEventListener("DOMContentLoaded", function () {
     // =====================================
 
     async function startDashboard() {
-        // Keep the operational dashboard hidden until access is verified.
         showDashboard(false);
 
         if (orderCheckTimer) {
@@ -1731,7 +1730,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
             const userId = data.session.user.id;
 
-            // This must succeed and select an active, permitted shop first.
             await loadAvailableShops(userId);
 
             if (!currentShopId) {
@@ -1741,7 +1739,6 @@ document.addEventListener("DOMContentLoaded", function () {
             createFinancialReportsSection();
             await refreshAllDashboardData();
 
-            // Reveal the dashboard only after shop access has been established.
             showDashboard(true);
             startOrderMonitoring();
         } catch (error) {
