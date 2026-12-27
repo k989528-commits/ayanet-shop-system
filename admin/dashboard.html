@@ -37,6 +37,55 @@
 
         <main>
 
+            <!-- MULTI-PRODUCT SALES CART AT THE TOP -->
+            <section id="salesCartSection">
+                <h2>Multi-Product Sales Cart</h2>
+                <p>Search for products, add several items and record one customer purchase.</p>
+
+                <label for="cartCustomerName">Customer Name (Optional)</label>
+                <input
+                    type="text"
+                    id="cartCustomerName"
+                    maxlength="100"
+                    placeholder="Customer name"
+                >
+
+                <label for="cartProduct">Choose Product</label>
+                <select id="cartProduct">
+                    <option value="">Choose a product</option>
+                </select>
+
+                <label for="cartQuantity">Quantity</label>
+                <input
+                    type="number"
+                    id="cartQuantity"
+                    min="1"
+                    step="1"
+                    value="1"
+                >
+
+                <button type="button" id="addCartItemButton">
+                    Add to Cart
+                </button>
+
+                <h3>Cart Items</h3>
+                <div id="salesCartItems">
+                    No products added yet.
+                </div>
+
+                <h3>
+                    Grand Total: KSh
+                    <span id="salesCartTotal">0.00</span>
+                </h3>
+
+                <button type="button" id="completeCartSaleButton">
+                    Complete Sale & Download Receipt
+                </button>
+
+                <p id="cartSaleMessage"></p>
+            </section>
+
+            <!-- SHOP DASHBOARD -->
             <section id="dashboardSection">
                 <h2>Shop Dashboard</h2>
                 <p>Manage the records belonging to the selected shop.</p>
@@ -45,6 +94,7 @@
                 </div>
             </section>
 
+            <!-- SERVICE MANAGEMENT -->
             <section id="serviceManagementSection">
                 <h2>Service Management</h2>
                 <p>Add service categories, services and customer prices.</p>
@@ -72,6 +122,7 @@
                 <div id="services"></div>
             </section>
 
+            <!-- CUSTOMER ORDERS -->
             <section id="ordersSection">
                 <h2>Customer Orders</h2>
 
@@ -85,6 +136,7 @@
                 <div id="orders"></div>
             </section>
 
+            <!-- PRODUCTS -->
             <section id="productsSection">
                 <h2>Products</h2>
                 <p>Manage products for the selected shop.</p>
@@ -112,6 +164,7 @@
                 <div id="products"></div>
             </section>
 
+            <!-- SINGLE PRODUCT SALE -->
             <section id="salesSection">
                 <h2>Record a Sale</h2>
 
@@ -127,58 +180,9 @@
                     <button type="submit">Record Single-Product Sale</button>
                     <p id="saleMessage"></p>
                 </form>
-
-                <hr>
-
-                <section id="salesCartSection">
-                    <h2>Multi-Product Sales Cart</h2>
-                    <p>Search for products, add several items and record one customer purchase.</p>
-
-                    <label for="cartCustomerName">Customer Name (Optional)</label>
-                    <input
-                        type="text"
-                        id="cartCustomerName"
-                        maxlength="100"
-                        placeholder="Customer name"
-                    >
-
-                    <label for="cartProduct">Choose Product</label>
-
-                    <select id="cartProduct">
-                        <option value="">Choose a product</option>
-                    </select>
-
-                    <label for="cartQuantity">Quantity</label>
-                    <input
-                        type="number"
-                        id="cartQuantity"
-                        min="1"
-                        step="1"
-                        value="1"
-                    >
-
-                    <button type="button" id="addCartItemButton">
-                        Add to Cart
-                    </button>
-
-                    <h3>Cart Items</h3>
-                    <div id="salesCartItems">
-                        No products added yet.
-                    </div>
-
-                    <h3>
-                        Grand Total: KSh
-                        <span id="salesCartTotal">0.00</span>
-                    </h3>
-
-                    <button type="button" id="completeCartSaleButton">
-                        Complete Sale & Download Receipt
-                    </button>
-
-                    <p id="cartSaleMessage"></p>
-                </section>
             </section>
 
+            <!-- EXPENSES -->
             <section id="expensesSection">
                 <h2>Shop Expenses</h2>
 
@@ -208,6 +212,7 @@
                 <div id="expenses"></div>
             </section>
 
+            <!-- DAILY SUMMARY -->
             <section id="dailySummarySection">
                 <h2>Today's Sales Summary</h2>
                 <p>Total Sales: KSh <span id="totalSalesToday">0.00</span></p>
@@ -215,6 +220,7 @@
                 <p>Transactions: <span id="transactionsToday">0</span></p>
             </section>
 
+            <!-- MONTHLY SUMMARY -->
             <section id="monthlySummarySection">
                 <h2>Monthly Sales Summary</h2>
                 <p>Total Sales: KSh <span id="totalSalesMonth">0.00</span></p>
@@ -222,6 +228,7 @@
                 <p>Transactions: <span id="transactionsMonth">0</span></p>
             </section>
 
+            <!-- SALES HISTORY -->
             <section id="salesHistorySection">
                 <h2>Sales History</h2>
                 <div id="sales"></div>
