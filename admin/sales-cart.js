@@ -1,11 +1,10 @@
-
 /* =====================================================
-   AYANET MULTI-SHOP SALES CART + CUSTOMER M-PESA
+   AYANET MULTI-SHOP SALES CART + CASH + CUSTOMER M-PESA
    COMPLETE CORRECTED VERSION
    Shared authenticated Supabase client
    Explicit login token for Edge Functions
    Product search | Stock checks | Multi-product cart
-   Confirmed-payment sales | PDF receipts
+   Cash sales | Confirmed M-Pesa sales | PDF receipts
    Kenya date and time
 ===================================================== */
 
@@ -29,6 +28,7 @@ document.addEventListener("DOMContentLoaded", function () {
     let productSearchResults = null;
     let pendingCheckoutId = null;
     let pendingReceiptNumber = null;
+    let paymentMethodSelect = null;
 
     function currentShopId() {
         return window.AYANET_CURRENT_SHOP_ID || null;
@@ -142,6 +142,70 @@ document.addEventListener("DOMContentLoaded", function () {
         return message;
     }
 
+    function ensurePaymentMethodSelector() {
+        if (get("cartPaymentMethod")) {
+            paymentMethodSelect = get("cartPaymentMethod");
+            return paymentMethodSelect;
+        }
+
+        const customer = get("cartCustomerName");
+        const anchor = customer?.parentNode ||
+            get("completeCartSaleButton")?.parentNode;
+        if (!anchor) return null;
+
+        const wrapper = document.createElement("div");
+        wrapper.id = "cartPaymentMethodWrapper";
+        wrapper.style.margin = "10px 0";
+
+        const label = document.createElement("label");
+        label.htmlFor = "cartPaymentMethod";
+        label.textContent = "Payment method";
+        label.style.display = "block";
+        label.style.fontWeight = "600";
+        label.style.marginBottom = "5px";
+
+        const select = document.createElement("select");
+        select.id = "cartPaymentMethod";
+        select.style.width = "100%";
+        select.style.boxSizing = "border-box";
+        select.style.padding = "12px";
+        select.style.border = "1px solid #ccc";
+        select.style.borderRadius = "6px";
+
+        [
+            { value: "cash", label: "Cash" },
+            { value: "mpesa", label: "M-Pesa (STK Push)" }
+        ].forEach(optionData => {
+            const option = document.createElement("option");
+            option.value = optionData.value;
+            option.textContent = optionData.label;
+            select.appendChild(option);
+        });
+
+        wrapper.append(label, select);
+        if (customer?.parentNode) {
+            customer.parentNode.insertBefore(wrapper, customer.nextSibling);
+        } else {
+            anchor.insertBefore(wrapper, get("completeCartSaleButton") || null);
+        }
+
+        paymentMethodSelect = select;
+        select.addEventListener("change", updatePaymentFields);
+        updatePaymentFields();
+        return select;
+    }
+
+    function updatePaymentFields() {
+        const method = get("cartPaymentMethod")?.value || "cash";
+        const phone = get("cartMpesaPhoneWrapper");
+        if (phone) phone.style.display = method === "mpesa" ? "block" : "none";
+
+        const button = get("completeCartSaleButton");
+        if (button && !savingSale && !pendingCheckoutId) {
+            button.textContent = method === "cash" ? "Complete Cash Sale" : "Pay with M-Pesa";
+        }
+    }
+
     function ensureMpesaPhoneInput() {
         if (get("cartMpesaPhone")) return get("cartMpesaPhone");
 
@@ -188,6 +252,7 @@ document.addEventListener("DOMContentLoaded", function () {
             );
         }
 
+        updatePaymentFields();
         return input;
     }
 
@@ -351,9 +416,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!matches.length) {
             const empty = document.createElement("div");
             empty.textContent = "No matching products found.";
-            empty.style.padding = "10px";
-
-            productSearchResults.appendChild(empty);
+            empty.style.padding = "10px";            productSearchResults.appendChild(empty);
             productSearchResults.style.display = "block";
             return;
         }
@@ -591,6 +654,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 15,
                 y
             );
+            y += 7;
+            doc.text("Payment method: " + (receipt.paymentMethod || "Not specified"), 15, y);
 
             y += 12;
 
@@ -714,7 +779,8 @@ document.addEventListener("DOMContentLoaded", function () {
             shopName: currentShopName(),
             items: savedItems,
             total: savedTotal,
-            mpesaReceipt: statusData.mpesa_receipt_number || ""
+            mpesaReceipt: statusData.mpesa_receipt_number || "",
+            paymentMethod: "M-Pesa"
         };
 
         cart = [];
@@ -768,9 +834,7 @@ document.addEventListener("DOMContentLoaded", function () {
             throw new Error(
                 data?.error || "Could not check payment status."
             );
-        }
-
-        if (data.status === "recorded") {
+        }        if (data.status === "recorded") {
             await finishPaidSale(data);
             return "recorded";
         }
@@ -779,7 +843,7 @@ document.addEventListener("DOMContentLoaded", function () {
             pendingCheckoutId = null;
             pendingReceiptNumber = null;
 
-            setCheckoutButton("Pay with M-Pesa", false);
+            updatePaymentFields();
 
             showMessage(
                 "M-Pesa payment was not completed. The cart is still available. You may try again."
@@ -842,8 +906,80 @@ document.addEventListener("DOMContentLoaded", function () {
             savingSale = false;
 
             if (!pendingCheckoutId) {
-                setCheckoutButton("Pay with M-Pesa", false);
+                updatePaymentFields();
             }
+        }
+    }
+
+    async function completeCashSale(shopId, customer) {
+        const total = calculateTotal();
+        if (!Number.isFinite(total) || total <= 0) {
+            showMessage("Enter a valid sale total greater than zero.");
+            return;
+        }
+
+        const receiptNumber = makeReceiptNumber();
+        const items = cart.map(item => ({
+            product_id: item.product_id,
+            quantity: item.quantity
+        }));
+
+        if (!confirm(
+            "Complete this CASH sale?\n\n" +
+            "Shop: " + currentShopName() +
+            "\nProducts: " + cart.length +
+            "\nTotal: KSh " + money(total) +
+            "\nCustomer: " + (customer || "Walk-in Customer") +
+            "\n\nThis will save the sale and reduce stock."
+        )) return;
+
+        savingSale = true;
+        setCheckoutButton("Saving Cash Sale...", true);
+        showMessage("Recording cash sale and updating stock. Please wait...");
+
+        try {
+            const { data, error } = await db.rpc("record_cash_multi_sale", {
+                p_items: items,
+                p_receipt_number: receiptNumber
+            });
+            if (error) throw error;
+            if (!Array.isArray(data) || !data.length) {
+                throw new Error("The database did not return the saved sale details.");
+            }
+
+            const savedItems = data.map(row => ({
+                name: row.product_name,
+                quantity: Number(row.quantity),
+                price: Number(row.price),
+                total: Number(row.total)
+            }));
+            const savedTotal = savedItems.reduce((sum, item) => sum + item.total, 0);
+
+            lastReceipt = {
+                number: data[0].receipt_number || receiptNumber,
+                date: kenyaDateTime(),
+                customer: customer || "",
+                shopName: currentShopName(),
+                items: savedItems,
+                total: savedTotal,
+                mpesaReceipt: "",
+                paymentMethod: "Cash"
+            };
+
+            cart = [];
+            renderCart();
+            if (get("cartCustomerName")) get("cartCustomerName").value = "";
+            if (get("cartMpesaPhone")) get("cartMpesaPhone").value = "";
+
+            showMessage("Cash sale saved successfully! Stock updated. Receipt: " + lastReceipt.number);
+            downloadReceipt();
+            await loadCartProducts();
+        } catch (error) {
+            console.error("Cash sale error:", error);
+            showMessage("Cash sale could not be saved: " + errorText(error));
+        } finally {
+            savingSale = false;
+            updatePaymentFields();
         }
     }
 
@@ -883,26 +1019,24 @@ document.addEventListener("DOMContentLoaded", function () {
             ? customerElement.value.trim()
             : "";
 
+        const paymentMethod = get("cartPaymentMethod")?.value || "cash";
+
+        if (paymentMethod === "cash") {
+            await completeCashSale(shopId, customer);
+            return;
+        }
+
         const phoneElement = ensureMpesaPhoneInput();
-        const phone = phoneElement
-            ? phoneElement.value.trim()
-            : "";
-
+        const phone = phoneElement ? phoneElement.value.trim() : "";
         if (!phone) {
-            showMessage(
-                "Enter the customer's M-Pesa phone number first."
-            );
-
+            showMessage("Enter the customer's M-Pesa phone number first.");
             phoneElement?.focus();
             return;
         }
 
         const total = calculateTotal();
-
         if (!Number.isSafeInteger(total) || total <= 0) {
-            showMessage(
-                "M-Pesa checkout requires a positive whole-number total in KSh."
-            );
+            showMessage("M-Pesa checkout requires a positive whole-number total in KSh.");
             return;
         }
 
@@ -1008,7 +1142,7 @@ document.addEventListener("DOMContentLoaded", function () {
             savingSale = false;
 
             if (!pendingCheckoutId) {
-                setCheckoutButton("Pay with M-Pesa", false);
+                updatePaymentFields();
             }
         }
     }
@@ -1087,7 +1221,9 @@ document.addEventListener("DOMContentLoaded", function () {
     // START
 
     createProductSearch();
+    ensurePaymentMethodSelector();
     ensureMpesaPhoneInput();
+    updatePaymentFields();
     renderCart();
 
     db.auth.onAuthStateChange(function (event, session) {
